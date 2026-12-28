@@ -2,7 +2,7 @@
 
 ## Project status
 
-This repository contains a minimal Flask health-check app and isolated, intentionally vulnerable scanner fixtures for local practice. No GitHub Actions pipeline, integrations, or reports have been implemented or deployed.
+This repository contains a minimal Flask health-check app, isolated intentionally vulnerable scanner fixtures, and a GitHub Actions scan-only workflow. No custom policy gate, integrations, or final reports have been implemented.
 
 ## Purpose
 
@@ -11,7 +11,7 @@ Build a GitHub-based security pipeline that scans a deliberately vulnerable test
 ## Planned architecture
 
 1. Keep the application and pipeline in one GitHub repository. Run GitHub Actions on GitHub-hosted runners for pushes, pull requests, and manual dispatches.
-2. Run Gitleaks as a local pre-commit check and again in CI. In parallel, run Snyk Code (SAST), Snyk Open Source (SCA), Snyk IaC, and a secrets scan.
+2. Run Gitleaks as a local pre-commit check and again in CI. In parallel, run Snyk Code (SAST), Snyk Open Source (SCA), Snyk IaC, and a secrets scan. The initial workflow is scan-only; it does not yet implement the hybrid severity/exploitability policy described below.
 3. Save structured JSON and SARIF results. Use Python to normalize scanner output and a separate sanitization step to prepare findings for any AI use.
 4. Apply the deterministic risk policy before optional Gemini analysis. The security gate—not AI—decides whether the run passes. Use Gemini only to explain sanitized findings and produce validated structured JSON; fall back gracefully if AI is unavailable.
 5. Generate a PDF report with Python. Preserve reports and scan evidence as GitHub Actions artifacts, then publish both PASS and FAIL reports to Notion.
@@ -64,18 +64,31 @@ snyk iac test fixtures/snyk-iac
 
 The Gitleaks fixture contains a synthetic, nonfunctional token pattern and an allow comment so ordinary repository scans do not fail on intentional test data; the command above explicitly ignores that comment and redacts the detected value. The Snyk Open Source fixture pins Flask 2.2.4, which Snyk lists as affected by [SNYK-PYTHON-FLASK-5490129](https://security.snyk.io/vuln/SNYK-PYTHON-FLASK-5490129); this is test metadata only and must not be added to the baseline requirements. The Terraform fixture describes a public-read S3 bucket policy as static input; do not run `terraform apply`.
 
+## GitHub Actions scan workflow
+
+`.github/workflows/security-scans.yml` runs four independent jobs on pushes, pull requests, and manual dispatches. Snyk is asked for separate JSON and SARIF reports, and each Snyk job records its CLI exit status; a 14-day artifact uploads the files produced even when a scan reports findings or a CLI error. (Snyk Code may not create a JSON report when it finds no issues.) Snyk's documented exit status `1` means the scan completed with findings; status `0` means no findings; other statuses are treated as scanner/tool errors. Gitleaks checks the repository and separately confirms that the synthetic fixture is detected, with reports redacted. Actions are pinned to full commit SHAs; the Gitleaks release archive is pinned by version and SHA-256.
+
+Before a Snyk job can authenticate, add a repository Actions secret named `SNYK_TOKEN` in **Settings → Secrets and variables → Actions**. Use the GitHub UI's secret input; never put the token in source, a command, or chat. GitHub does not provide repository secrets to workflows triggered by pull requests from forks, so Snyk jobs for those runs will report an authentication/tool error while still attempting to retain status and reports.
+
+To review a run, open the repository's **Actions** tab, select **Security scans**, open a run, and download the named scanner artifacts. Finding exit statuses are reported as findings rather than tool failures, but they do not yet pass through a final policy decision. In particular, this workflow does not implement the planned medium-severity exploitability logic, final risk gate, or report normalization; those are a later step after reviewing actual scan outputs.
+
 ## Decisions still open
 
+- Hybrid severity/exploitability policy implementation and scan-result normalization.
 - Notion database/schema and access-control model.
 - Eligibility and configuration requirements for GitHub artifact attestations in the target repository.
 
 ## References
 
 - [GitHub Actions](https://docs.github.com/en/actions)
+- [GitHub Actions security hardening](https://docs.github.com/actions/learn-github-actions/security-hardening-for-github-actions)
 - [GitHub artifact attestations](https://docs.github.com/en/actions/security-for-github-actions/using-artifact-attestations)
 - [Gitleaks](https://github.com/gitleaks/gitleaks)
 - [Snyk Code](https://docs.snyk.io/scan-with-snyk/snyk-code)
 - [Snyk Open Source](https://docs.snyk.io/scan-with-snyk/snyk-open-source)
 - [Snyk IaC](https://docs.snyk.io/scan-with-snyk/snyk-iac)
+- [Snyk CLI code test command](https://docs.snyk.io/developer-tools/snyk-cli/commands/code-test)
+- [Snyk CLI open-source test command](https://docs.snyk.io/developer-tools/snyk-cli/commands/test)
+- [Snyk CLI IaC test command](https://docs.snyk.io/developer-tools/snyk-cli/commands/iac-test)
 - [Gemini API](https://ai.google.dev/gemini-api/docs)
 - [Notion API](https://developers.notion.com/reference/intro)

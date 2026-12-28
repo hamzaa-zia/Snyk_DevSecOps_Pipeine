@@ -30,20 +30,32 @@ jobs:
         run: |
           report_dir="$RUNNER_TEMP/security-reports/snyk-code"
           mkdir -p "$report_dir"
-          set +e
-          snyk code test fixtures/snyk-code \
-            --json-file-output="$report_dir/results.json" \
-            --sarif-file-output="$report_dir/results.sarif" \
-            >/dev/null 2>&1
-          scan_status=$?
-          set -e
+          if [ -z "${SNYK_TOKEN:-}" ]; then
+            scan_status=2
+            printf '%s\n' "Snyk Code scan not run: SNYK_TOKEN is missing or unavailable to this workflow run." > "$report_dir/diagnostics.txt"
+          else
+            cli_output_file="$RUNNER_TEMP/snyk-code-output.txt"
+            set +e
+            snyk code test fixtures/snyk-code \
+              --json-file-output="$report_dir/results.json" \
+              --sarif-file-output="$report_dir/results.sarif" \
+              >"$cli_output_file" 2>&1
+            scan_status=$?
+            set -e
+            python3 scripts/sanitize_snyk_diagnostics.py \
+              --exit-code "$scan_status" \
+              --cli-output-file "$cli_output_file" \
+              --output-file "$report_dir/diagnostics.txt" \
+              --source-root fixtures
+            rm -f -- "$cli_output_file"
+          fi
           printf '%s\n' "$scan_status" > "$report_dir/exit-status.txt"
           if [ "$scan_status" -eq 0 ]; then
             echo "Snyk Code scan completed without findings." >> "$GITHUB_STEP_SUMMARY"
           elif [ "$scan_status" -eq 1 ]; then
             echo "Snyk Code scan completed with findings; see the report artifact." >> "$GITHUB_STEP_SUMMARY"
           else
-            echo "Snyk Code CLI failed with exit code $scan_status; see the report artifact." >> "$GITHUB_STEP_SUMMARY"
+            echo "Snyk Code did not complete successfully (exit code $scan_status); see diagnostics.txt in the report artifact." >> "$GITHUB_STEP_SUMMARY"
           fi
 
       - name: Upload Snyk Code reports
@@ -92,20 +104,32 @@ jobs:
         run: |
           report_dir="$RUNNER_TEMP/security-reports/snyk-open-source"
           mkdir -p "$report_dir"
-          set +e
-          snyk test --file=fixtures/snyk-code/requirements.txt --package-manager=pip \
-            --json-file-output="$report_dir/results.json" \
-            --sarif-file-output="$report_dir/results.sarif" \
-            >/dev/null 2>&1
-          scan_status=$?
-          set -e
+          if [ -z "${SNYK_TOKEN:-}" ]; then
+            scan_status=2
+            printf '%s\n' "Snyk Open Source scan not run: SNYK_TOKEN is missing or unavailable to this workflow run." > "$report_dir/diagnostics.txt"
+          else
+            cli_output_file="$RUNNER_TEMP/snyk-open-source-output.txt"
+            set +e
+            snyk test --file=fixtures/snyk-code/requirements.txt --package-manager=pip \
+              --json-file-output="$report_dir/results.json" \
+              --sarif-file-output="$report_dir/results.sarif" \
+              >"$cli_output_file" 2>&1
+            scan_status=$?
+            set -e
+            python3 scripts/sanitize_snyk_diagnostics.py \
+              --exit-code "$scan_status" \
+              --cli-output-file "$cli_output_file" \
+              --output-file "$report_dir/diagnostics.txt" \
+              --source-root fixtures
+            rm -f -- "$cli_output_file"
+          fi
           printf '%s\n' "$scan_status" > "$report_dir/exit-status.txt"
           if [ "$scan_status" -eq 0 ]; then
             echo "Snyk Open Source scan completed without findings." >> "$GITHUB_STEP_SUMMARY"
           elif [ "$scan_status" -eq 1 ]; then
             echo "Snyk Open Source scan completed with findings; see the report artifact." >> "$GITHUB_STEP_SUMMARY"
           else
-            echo "Snyk Open Source CLI failed with exit code $scan_status; see the report artifact." >> "$GITHUB_STEP_SUMMARY"
+            echo "Snyk Open Source did not complete successfully (exit code $scan_status); see diagnostics.txt in the report artifact." >> "$GITHUB_STEP_SUMMARY"
           fi
 
       - name: Upload Snyk Open Source reports
@@ -154,20 +178,32 @@ jobs:
         run: |
           report_dir="$RUNNER_TEMP/security-reports/snyk-iac"
           mkdir -p "$report_dir"
-          set +e
-          snyk iac test fixtures/snyk-iac \
-            --json-file-output="$report_dir/results.json" \
-            --sarif-file-output="$report_dir/results.sarif" \
-            >/dev/null 2>&1
-          scan_status=$?
-          set -e
+          if [ -z "${SNYK_TOKEN:-}" ]; then
+            scan_status=2
+            printf '%s\n' "Snyk IaC scan not run: SNYK_TOKEN is missing or unavailable to this workflow run." > "$report_dir/diagnostics.txt"
+          else
+            cli_output_file="$RUNNER_TEMP/snyk-iac-output.txt"
+            set +e
+            snyk iac test fixtures/snyk-iac \
+              --json-file-output="$report_dir/results.json" \
+              --sarif-file-output="$report_dir/results.sarif" \
+              >"$cli_output_file" 2>&1
+            scan_status=$?
+            set -e
+            python3 scripts/sanitize_snyk_diagnostics.py \
+              --exit-code "$scan_status" \
+              --cli-output-file "$cli_output_file" \
+              --output-file "$report_dir/diagnostics.txt" \
+              --source-root fixtures
+            rm -f -- "$cli_output_file"
+          fi
           printf '%s\n' "$scan_status" > "$report_dir/exit-status.txt"
           if [ "$scan_status" -eq 0 ]; then
             echo "Snyk IaC scan completed without findings." >> "$GITHUB_STEP_SUMMARY"
           elif [ "$scan_status" -eq 1 ]; then
             echo "Snyk IaC scan completed with findings; see the report artifact." >> "$GITHUB_STEP_SUMMARY"
           else
-            echo "Snyk IaC CLI failed with exit code $scan_status; see the report artifact." >> "$GITHUB_STEP_SUMMARY"
+            echo "Snyk IaC did not complete successfully (exit code $scan_status); see diagnostics.txt in the report artifact." >> "$GITHUB_STEP_SUMMARY"
           fi
 
       - name: Upload Snyk IaC reports

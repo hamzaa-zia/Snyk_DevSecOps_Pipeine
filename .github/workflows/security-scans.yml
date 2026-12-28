@@ -326,3 +326,85 @@ jobs:
           path: ${{ runner.temp }}/security-reports/gitleaks/
           if-no-files-found: warn
           retention-days: 14
+
+  policy:
+    name: Deterministic policy evaluation
+    if: always()
+    needs:
+      - snyk-code
+      - snyk-open-source
+      - snyk-iac
+      - gitleaks
+    runs-on: ubuntu-latest
+    permissions:
+      actions: read
+      contents: read
+    outputs:
+      policy_status: ${{ steps.evaluate.outputs.policy_status }}
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
+
+      - name: Download reports from this workflow run
+        id: download
+        if: always()
+        continue-on-error: true
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+        with:
+          pattern: "*-reports-${{ github.run_id }}"
+          path: ${{ runner.temp }}/scan-artifacts
+          merge-multiple: false
+          github-token: ${{ github.token }}
+          run-id: ${{ github.run_id }}
+
+      - name: Evaluate policy and summarize completeness
+        id: evaluate
+        if: always()
+        shell: bash
+        run: |
+          output_dir="$RUNNER_TEMP/policy-result"
+          mkdir -p "$output_dir"
+          set +e
+          python3 -m security_policy.evaluator \
+            --artifacts-dir "$RUNNER_TEMP/scan-artifacts" \
+            --policy policy/security-policy-v1.json \
+            --run-id "$GITHUB_RUN_ID" \
+            --output "$output_dir/policy.json" \
+            --summary "$output_dir/summary.md"
+          evaluation_status=$?
+          set -e
+
+          if [ "$evaluation_status" -ne 0 ] || [ ! -s "$output_dir/policy.json" ] || [ ! -s "$output_dir/summary.md" ]; then
+            echo "Policy evaluation could not complete; recording INCOMPLETE."
+            printf '%s\n' '{"schema_version":1,"policy_version":"unknown","run_id":"'"$GITHUB_RUN_ID"'","scan_completeness":"INCOMPLETE","finding_decision":"NEEDS_REVIEW","policy_status":"INCOMPLETE","scanners":{},"findings":[],"incomplete_reasons":["policy evaluator operational failure"]}' > "$output_dir/policy.json"
+            printf '%s\n' '# Deterministic security policy result' '' '- **Scan completeness:** **INCOMPLETE**' '- **Policy status:** **INCOMPLETE**' '' 'Policy evaluator operational failure; no security PASS is asserted.' > "$output_dir/summary.md"
+          fi
+
+          policy_status="$(python3 - "$output_dir/policy.json" <<'PY'
+          import json
+          import sys
+
+          try:
+              with open(sys.argv[1], encoding="utf-8") as result_file:
+                  status = json.load(result_file).get("policy_status")
+          except (OSError, ValueError, AttributeError):
+              status = None
+          print(status if status in {"PASS", "FAIL", "NEEDS_REVIEW", "INCOMPLETE"} else "INCOMPLETE")
+          PY
+          )"
+          echo "policy_status=$policy_status" >> "$GITHUB_OUTPUT"
+          cat "$output_dir/summary.md" >> "$GITHUB_STEP_SUMMARY"
+          if [ "$policy_status" = "FAIL" ]; then
+            echo "Policy status is FAIL; this job remains successful so later reporting is not blocked."
+          elif [ "$policy_status" = "INCOMPLETE" ]; then
+            echo "Policy status is INCOMPLETE; this job remains successful so later reporting can explain the missing inputs."
+          fi
+
+      - name: Upload deterministic policy result
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: policy-result-${{ github.run_id }}
+          path: ${{ runner.temp }}/policy-result/
+          if-no-files-found: warn
+          retention-days: 14

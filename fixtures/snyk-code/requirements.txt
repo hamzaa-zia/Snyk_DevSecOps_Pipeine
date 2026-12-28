@@ -1,0 +1,2 @@
+# INTENTIONAL TEST-ONLY DEPENDENCY: do not install in the baseline app environment.
+Flask==2.2.4

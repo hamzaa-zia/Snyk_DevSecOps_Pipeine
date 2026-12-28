@@ -1,0 +1,44 @@
+{
+  "policy_version": "1.0.0",
+  "baseline": {
+    "enabled": false
+  },
+  "severity": {
+    "critical": "FAIL",
+    "high": "FAIL",
+    "medium": {
+      "credible_evidence_required": true,
+      "with_evidence": "FAIL",
+      "without_evidence": "NEEDS_REVIEW"
+    },
+    "low": "PASS",
+    "unknown": "NEEDS_REVIEW"
+  },
+  "medium_evidence": {
+    "exploitation_values": [
+      "actively exploited",
+      "confirmed",
+      "mature",
+      "proof of concept"
+    ],
+    "reachability_values": [
+      "reachable",
+      "exploitable"
+    ],
+    "public_exposure_iac_rule_ids": [
+      "SNYK-CC-TF-18"
+    ],
+    "minimum_code_flow_locations": 2
+  },
+  "gitleaks": {
+    "non_exempt_finding": "FAIL",
+    "exempt_fingerprints": []
+  },
+  "scan_exit_codes": {
+    "complete": [
+      0,
+      1
+    ],
+    "incomplete": "all other values"
+  }
+}

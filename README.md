@@ -2,11 +2,11 @@
 
 ## Project status
 
-This repository is in the **architecture and planning stage**. The design below records intended choices; it does not mean that a pipeline, application, integrations, or reports have been implemented, deployed, or validated.
+This repository contains a minimal Flask health-check app and isolated, intentionally vulnerable scanner fixtures for local practice. No GitHub Actions pipeline, integrations, or reports have been implemented or deployed.
 
 ## Purpose
 
-Build a GitHub-based security pipeline that scans a deliberately vulnerable test application, applies a deterministic security policy, produces evidence-backed reports, and publishes both passing and failing assessments. The application framework and test cases have not yet been selected.
+Build a GitHub-based security pipeline that scans a deliberately vulnerable test application, applies a deterministic security policy, produces evidence-backed reports, and publishes both passing and failing assessments. The clean baseline app and scanner fixture categories are now selected; pipeline implementation remains future work.
 
 ## Planned architecture
 
@@ -37,9 +37,35 @@ Build a GitHub-based security pipeline that scans a deliberately vulnerable test
 - A scanner failure means coverage is incomplete, not that no findings exist or that the run passed. Preserve evidence if reporting or publication fails.
 - Keep a stable assessment ID, make Notion updates idempotent, and protect against concurrent updates. A native rerun should reassess the same commit rather than silently create a different assessment.
 
+## Local Flask app and scanner fixtures
+
+The regular app in `app.py` exposes only `GET /health` and binds to `127.0.0.1:5000`. Scanner fixtures live under `fixtures/`, are deliberately vulnerable test data, and are not imported by the baseline app. **Never deploy, expose, or use these fixtures with real data or credentials.** The vulnerable Flask pin belongs only to the Snyk Code fixture; do not install it in the baseline app's virtual environment.
+
+Set up and check the clean baseline from the repository root:
+
+```bash
+python3 -m venv .venv
+source .venv/bin/activate
+python -m pip install -r requirements.txt
+python -m unittest -v
+python app.py
+```
+
+In another terminal, `curl http://127.0.0.1:5000/health` should return `{"status":"ok"}`. Stop the app with Ctrl+C.
+
+Run individual scans from the repository root when the corresponding CLI is installed (Snyk also requires valid authentication):
+
+```bash
+gitleaks dir --redact=100 --ignore-gitleaks-allow fixtures/gitleaks
+snyk code test fixtures/snyk-code
+snyk test --file=fixtures/snyk-code/requirements.txt
+snyk iac test fixtures/snyk-iac
+```
+
+The Gitleaks fixture contains a synthetic, nonfunctional token pattern and an allow comment so ordinary repository scans do not fail on intentional test data; the command above explicitly ignores that comment and redacts the detected value. The Snyk Open Source fixture pins Flask 2.2.4, which Snyk lists as affected by [SNYK-PYTHON-FLASK-5490129](https://security.snyk.io/vuln/SNYK-PYTHON-FLASK-5490129); this is test metadata only and must not be added to the baseline requirements. The Terraform fixture describes a public-read S3 bucket policy as static input; do not run `terraform apply`.
+
 ## Decisions still open
 
-- Test application framework and test cases.
 - Notion database/schema and access-control model.
 - Eligibility and configuration requirements for GitHub artifact attestations in the target repository.
 

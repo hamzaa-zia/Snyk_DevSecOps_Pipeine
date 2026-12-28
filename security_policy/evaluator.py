@@ -11,6 +11,12 @@ from typing import Any
 
 SCANNERS = ("snyk-code", "snyk-open-source", "snyk-iac", "gitleaks")
 SEVERITIES = {"critical", "high", "medium", "low"}
+SARIF_LEVEL_SEVERITIES = {
+    "error": "high",
+    "warning": "medium",
+    "note": "low",
+    "info": "low",
+}
 
 
 class ReportError(ValueError):
@@ -131,7 +137,7 @@ def _sarif_result_count(document: dict[str, Any], label: str) -> int:
     return count
 
 
-def _sarif_security_severity(*values: Any) -> str:
+def _sarif_security_severity(*values: Any, sarif_level: Any = None) -> str:
     for value in values:
         if not isinstance(value, dict):
             continue
@@ -154,7 +160,7 @@ def _sarif_security_severity(*values: Any) -> str:
             if score >= 4:
                 return "medium"
             return "low"
-    return "unknown"
+    return SARIF_LEVEL_SEVERITIES.get(_norm(sarif_level), "unknown")
 
 
 def _sarif_rules(run: dict[str, Any]) -> dict[str, dict[str, Any]]:
@@ -304,7 +310,9 @@ def _parse_code(artifact: Path, policy: dict[str, Any]) -> tuple[list[dict[str, 
                 if isinstance(short_description, dict)
                 else rule_id
             )
-            severity = _sarif_security_severity(result, rule)
+            severity = _sarif_security_severity(
+                result, rule, sarif_level=result.get("level")
+            )
             findings.append(
                 _finding(
                     "snyk-code",

@@ -51,7 +51,7 @@ def create_scanner_artifacts(root, run_id="test-run"):
         [
             {
                 "ruleId": "python/Example",
-                "level": "error",
+                "level": "unmapped",
                 "codeFlows": [
                     {"threadFlows": [{"locations": [{}, {}]}]}
                 ],
@@ -221,7 +221,64 @@ class ScannerParserTest(unittest.TestCase):
         self.assertEqual(findings[1]["evidence"], [])
         self.assertEqual(_classify(findings[1], POLICY)[0], "NEEDS_REVIEW")
 
-    def test_code_sarif_uses_security_severity_not_error_level(self):
+    def test_code_sarif_maps_documented_levels_and_unknown(self):
+        for sarif_level, expected_severity in (
+            ("error", "high"),
+            ("warning", "medium"),
+            ("note", "low"),
+            ("info", "low"),
+            ("unexpected", "unknown"),
+        ):
+            with self.subTest(sarif_level=sarif_level):
+                with tempfile.TemporaryDirectory() as temporary_directory:
+                    artifact = Path(temporary_directory)
+                    (artifact / "exit-status.txt").write_text("1\n", encoding="utf-8")
+                    report = sarif(
+                        [{"ruleId": "python/Example", "level": sarif_level}],
+                        [{"id": "python/Example", "properties": {}}],
+                    )
+                    write_json(artifact / "results.json", report)
+                    write_json(artifact / "results.sarif", report)
+
+                    findings, _ = _parse_code(artifact, POLICY)
+
+                self.assertEqual(findings[0]["severity"], expected_severity)
+
+    def test_explicit_sarif_severity_metadata_precedes_level(self):
+        with tempfile.TemporaryDirectory() as temporary_directory:
+            artifact = Path(temporary_directory)
+            (artifact / "exit-status.txt").write_text("1\n", encoding="utf-8")
+            report = sarif(
+                [
+                    {
+                        "ruleId": "python/ExplicitSeverity",
+                        "level": "error",
+                        "properties": {"severity": "medium"},
+                    },
+                    {
+                        "ruleId": "python/ExplicitScore",
+                        "level": "error",
+                        "properties": {"security-severity": "5.5"},
+                    },
+                    {"ruleId": "python/RuleSeverity", "level": "error"},
+                ],
+                [
+                    {"id": "python/ExplicitSeverity", "properties": {}},
+                    {"id": "python/ExplicitScore", "properties": {}},
+                    {"id": "python/RuleSeverity", "properties": {"severity": "low"}},
+                ],
+            )
+            write_json(artifact / "results.json", report)
+            write_json(artifact / "results.sarif", report)
+
+            findings, _ = _parse_code(artifact, POLICY)
+
+        self.assertEqual(
+            [finding["severity"] for finding in findings],
+            ["medium", "medium", "low"],
+        )
+
+    def test_code_sarif_error_level_is_high_and_preserves_code_flow_evidence(self):
         with tempfile.TemporaryDirectory() as temporary_directory:
             artifact = Path(temporary_directory)
             (artifact / "exit-status.txt").write_text("1\n", encoding="utf-8")
@@ -240,10 +297,10 @@ class ScannerParserTest(unittest.TestCase):
 
             findings, _ = _parse_code(artifact, POLICY)
 
-        self.assertEqual(findings[0]["severity"], "unknown")
+        self.assertEqual(findings[0]["severity"], "high")
         self.assertEqual(findings[0]["metadata"]["sarif_level"], "error")
         self.assertEqual(findings[0]["evidence"], ["sarif_source_to_sink_code_flow"])
-        self.assertEqual(_classify(findings[0], POLICY)[0], "NEEDS_REVIEW")
+        self.assertEqual(_classify(findings[0], POLICY)[0], "FAIL")
 
     def test_gitleaks_excludes_detector_fixture_and_withholds_secret_value(self):
         with tempfile.TemporaryDirectory() as temporary_directory:

@@ -2,7 +2,7 @@
 
 ## Project status
 
-This repository contains a minimal Flask health-check app, isolated intentionally vulnerable scanner fixtures, and a GitHub Actions scan workflow with a deterministic policy evaluation job. AI analysis, final reporting, and integrations have not been implemented.
+This repository contains a local Flask commerce API, isolated intentionally vulnerable scanner fixtures, and a GitHub Actions scan workflow with a deterministic policy evaluation job. AI analysis, final reporting, and integrations have not been implemented.
 
 ## Purpose
 
@@ -39,9 +39,11 @@ Build a GitHub-based security pipeline that scans a deliberately vulnerable test
 
 ## Local Flask app and scanner fixtures
 
-The regular app in `app.py` exposes only `GET /health` and binds to `127.0.0.1:5000`. Scanner fixtures live under `fixtures/`, are deliberately vulnerable test data, and are not imported by the baseline app. **Never deploy, expose, or use these fixtures with real data or credentials.** The isolated fixture requirements are scanned by Snyk Open Source; do not install the vulnerable Flask pin in the baseline app's virtual environment.
+The app in `app.py` binds to `127.0.0.1:5000` and provides health, product catalog, registration/login, per-user cart, simulated checkout, and order history endpoints. SQLite data is stored locally in `instance/commerce.sqlite3`; the file is ignored by Git. Passwords are hashed, and expiring bearer tokens are stored as hashes. The payment simulator creates a local confirmation only; it does not accept card details or contact a payment provider. This is a learning app, not a production service: it has no deployment configuration, real payment processing, or production identity controls.
 
-Set up and check the clean baseline from the repository root:
+Scanner fixtures live under `fixtures/`, are deliberately vulnerable test data, and are not imported or mounted by the commerce app. **Never deploy, expose, or use these fixtures with real data or credentials.** The isolated fixture requirements are scanned by Snyk Open Source; do not install the vulnerable Flask pin in the app's virtual environment.
+
+Set up, test, and run the local app from the repository root:
 
 ```bash
 python3 -m venv .venv
@@ -51,7 +53,22 @@ python -m unittest -v
 python app.py
 ```
 
-In another terminal, `curl http://127.0.0.1:5000/health` should return `{"status":"ok"}`. Stop the app with Ctrl+C.
+The API is available only on localhost. `GET /health` returns `{"status":"ok"}` and `GET /api/products` returns the seeded catalog with prices in USD cents. The main API routes are:
+
+| Method and path | Authentication | Purpose |
+| --- | --- | --- |
+| `POST /api/auth/register` | Public | Create an account with `name`, `email`, and a 12–128 character `password`. |
+| `POST /api/auth/login` | Public | Verify credentials and return an expiring bearer token. |
+| `POST /api/auth/logout` | Bearer token | Revoke the current token. |
+| `GET /api/products` | Public | List the seeded product catalog and stock. |
+| `GET /api/cart` | Bearer token | Read the signed-in user's cart and total. |
+| `PUT /api/cart/items/<product_id>` | Bearer token | Set a positive integer `quantity`, subject to available stock. |
+| `DELETE /api/cart/items/<product_id>` | Bearer token | Remove an item from the cart. |
+| `POST /api/checkout` | Bearer token | Run simulated payment, decrement stock, and create a confirmed order. |
+| `GET /api/orders` | Bearer token | List the signed-in user's orders. |
+| `GET /api/orders/<order_id>` | Bearer token | Read one of the signed-in user's orders. |
+
+JSON errors use an `error` object with a stable `code` and readable `message`. Tests use temporary SQLite databases, so they do not modify the local app database. Stop the app with Ctrl+C.
 
 Run individual scans from the repository root when the corresponding CLI is installed (Snyk also requires valid authentication):
 

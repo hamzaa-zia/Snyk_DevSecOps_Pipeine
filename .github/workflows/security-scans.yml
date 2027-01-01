@@ -170,6 +170,171 @@ jobs:
             exit 1
           fi
 
+  commerce-snyk-code:
+    name: Commerce app Snyk Code (observational)
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
+
+      - name: Install Snyk CLI
+        uses: snyk/actions/setup@9adf32b1121593767fc3c057af55b55db032dc04 # v1.0.0
+        with:
+          snyk-version: v1.1310.0
+
+      - name: Scan commerce application source
+        env:
+          SNYK_TOKEN: ${{ secrets.SNYK_TOKEN }}
+        shell: bash
+        run: |
+          report_dir="$RUNNER_TEMP/security-reports/commerce-snyk-code"
+          source_dir="$RUNNER_TEMP/commerce-source"
+          mkdir -p "$report_dir" "$source_dir"
+          cp app.py "$source_dir/"
+          cp -R commerce "$source_dir/"
+          if [ -z "${SNYK_TOKEN:-}" ]; then
+            scan_status=2
+            printf '%s\n' "Commerce app Snyk Code scan not run: SNYK_TOKEN is missing or unavailable to this workflow run." > "$report_dir/diagnostics.txt"
+          else
+            cli_output_file="$RUNNER_TEMP/commerce-snyk-code-output.txt"
+            set +e
+            snyk code test "$source_dir" \
+              --json-file-output="$report_dir/results.json" \
+              --sarif-file-output="$report_dir/results.sarif" \
+              >"$cli_output_file" 2>&1
+            scan_status=$?
+            set -e
+            python3 scripts/sanitize_snyk_diagnostics.py \
+              --exit-code "$scan_status" \
+              --cli-output-file "$cli_output_file" \
+              --output-file "$report_dir/diagnostics.txt" \
+              --source-root "$source_dir"
+            rm -f -- "$cli_output_file"
+          fi
+          printf '%s\n' "$scan_status" > "$report_dir/exit-status.txt"
+          if [ "$scan_status" -eq 0 ]; then
+            echo "Commerce app Snyk Code scan completed without findings. This observational result is not part of deterministic policy evaluation." >> "$GITHUB_STEP_SUMMARY"
+          elif [ "$scan_status" -eq 1 ]; then
+            echo "Commerce app Snyk Code scan completed with findings; see the commerce app report artifact. This observational result is not part of deterministic policy evaluation." >> "$GITHUB_STEP_SUMMARY"
+          else
+            echo "Commerce app Snyk Code did not complete successfully (exit code $scan_status); see diagnostics.txt in the commerce app report artifact." >> "$GITHUB_STEP_SUMMARY"
+          fi
+
+      - name: Upload commerce app Snyk Code reports
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: commerce-app-snyk-code-${{ github.run_id }}
+          path: ${{ runner.temp }}/security-reports/commerce-snyk-code/
+          if-no-files-found: warn
+          retention-days: 14
+
+      - name: Fail only for scanner/tool errors
+        if: always()
+        shell: bash
+        run: |
+          status_file="$RUNNER_TEMP/security-reports/commerce-snyk-code/exit-status.txt"
+          if [ ! -f "$status_file" ]; then
+            echo "Commerce app Snyk Code did not produce an exit status."
+            exit 1
+          fi
+          scan_status="$(cat "$status_file")"
+          if [ "$scan_status" -gt 1 ]; then
+            echo "Commerce app Snyk Code failed with exit code $scan_status."
+            exit 1
+          fi
+
+  commerce-snyk-open-source:
+    name: Commerce app Snyk Open Source (observational)
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
+
+      - name: Set up Python for the commerce app
+        uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1 # v6.3.0
+        with:
+          python-version: "3.12"
+
+      - name: Install isolated commerce app dependencies
+        shell: bash
+        run: |
+          venv_dir="$RUNNER_TEMP/commerce-snyk-sca-venv"
+          python -m venv "$venv_dir"
+          "$venv_dir/bin/python" -m pip install --disable-pip-version-check \
+            -r requirements.txt
+          echo "$venv_dir/bin" >> "$GITHUB_PATH"
+
+      - name: Install Snyk CLI
+        uses: snyk/actions/setup@9adf32b1121593767fc3c057af55b55db032dc04 # v1.0.0
+        with:
+          snyk-version: v1.1310.0
+
+      - name: Scan commerce app production dependencies
+        env:
+          SNYK_TOKEN: ${{ secrets.SNYK_TOKEN }}
+        shell: bash
+        run: |
+          report_dir="$RUNNER_TEMP/security-reports/commerce-snyk-open-source"
+          manifest_dir="$RUNNER_TEMP/commerce-requirements"
+          mkdir -p "$report_dir" "$manifest_dir"
+          cp requirements.txt "$manifest_dir/"
+          if [ -z "${SNYK_TOKEN:-}" ]; then
+            scan_status=2
+            printf '%s\n' "Commerce app Snyk Open Source scan not run: SNYK_TOKEN is missing or unavailable to this workflow run." > "$report_dir/diagnostics.txt"
+          else
+            cli_output_file="$RUNNER_TEMP/commerce-snyk-open-source-output.txt"
+            set +e
+            snyk test --file=requirements.txt --package-manager=pip \
+              --json-file-output="$report_dir/results.json" \
+              --sarif-file-output="$report_dir/results.sarif" \
+              >"$cli_output_file" 2>&1
+            scan_status=$?
+            set -e
+            python3 scripts/sanitize_snyk_diagnostics.py \
+              --exit-code "$scan_status" \
+              --cli-output-file "$cli_output_file" \
+              --output-file "$report_dir/diagnostics.txt" \
+              --source-root "$manifest_dir"
+            rm -f -- "$cli_output_file"
+          fi
+          printf '%s\n' "$scan_status" > "$report_dir/exit-status.txt"
+          if [ "$scan_status" -eq 0 ]; then
+            echo "Commerce app Snyk Open Source scan completed without findings. This observational result is not part of deterministic policy evaluation." >> "$GITHUB_STEP_SUMMARY"
+          elif [ "$scan_status" -eq 1 ]; then
+            echo "Commerce app Snyk Open Source scan completed with findings; see the commerce app report artifact. This observational result is not part of deterministic policy evaluation." >> "$GITHUB_STEP_SUMMARY"
+          else
+            echo "Commerce app Snyk Open Source did not complete successfully (exit code $scan_status); see diagnostics.txt in the commerce app report artifact." >> "$GITHUB_STEP_SUMMARY"
+          fi
+
+      - name: Upload commerce app Snyk Open Source reports
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: commerce-app-snyk-open-source-${{ github.run_id }}
+          path: ${{ runner.temp }}/security-reports/commerce-snyk-open-source/
+          if-no-files-found: warn
+          retention-days: 14
+
+      - name: Fail only for scanner/tool errors
+        if: always()
+        shell: bash
+        run: |
+          status_file="$RUNNER_TEMP/security-reports/commerce-snyk-open-source/exit-status.txt"
+          if [ ! -f "$status_file" ]; then
+            echo "Commerce app Snyk Open Source did not produce an exit status."
+            exit 1
+          fi
+          scan_status="$(cat "$status_file")"
+          if [ "$scan_status" -gt 1 ]; then
+            echo "Commerce app Snyk Open Source failed with exit code $scan_status."
+            exit 1
+          fi
+
   snyk-iac:
     name: Snyk IaC
     runs-on: ubuntu-latest
